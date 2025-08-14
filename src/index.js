@@ -13,6 +13,8 @@ class DronelssApp {
     this.filterNode = null;
     this.delayNode = null;
     this.reverbNode = null;
+    this.reverbGainNode = null;
+    this.dryGainNode = null;
     this.analyser = null;
     this.dataArray = null;
     this.waveformGeometry = null;
@@ -29,7 +31,7 @@ class DronelssApp {
       modulation: 0.5,
       reverb: 0.3,
       delay: 0.2,
-      filter: 0.7,
+      filter: 0.3,
       volume: 0.8
     };
     
@@ -88,8 +90,9 @@ class DronelssApp {
     const bufferLength = this.analyser.frequencyBinCount;
     this.dataArray = new Uint8Array(bufferLength);
     
-    // Configure filter
+    // Configure filter - always use lowpass
     this.filterNode.type = 'lowpass';
+    this.filterNode.Q.value = 1; // Resonance
     
     // Configure delay
     this.delayNode.delayTime.value = 0.5;
@@ -108,11 +111,25 @@ class DronelssApp {
     
     this.reverbNode.buffer = impulse;
     
-    // Connect nodes
+    // Create reverb gain node for proper mixing
+    this.reverbGainNode = this.audioContext.createGain();
+    this.reverbGainNode.gain.value = 0;
+    
+    // Create dry/wet mix
+    this.dryGainNode = this.audioContext.createGain();
+    this.dryGainNode.gain.value = 1;
+    
+    // Connect nodes with proper routing
     this.oscillator.connect(this.filterNode);
     this.filterNode.connect(this.delayNode);
-    this.delayNode.connect(this.reverbNode);
+    this.delayNode.connect(this.reverbGainNode);
+    this.reverbGainNode.connect(this.reverbNode);
     this.reverbNode.connect(this.gainNode);
+    
+    // Also connect dry signal
+    this.filterNode.connect(this.dryGainNode);
+    this.dryGainNode.connect(this.gainNode);
+    
     this.gainNode.connect(this.analyser);
     this.analyser.connect(this.audioContext.destination);
     
@@ -322,6 +339,8 @@ class DronelssApp {
       this.socket.emit('updateParameters', { filter: this.parameters.filter });
     });
     
+
+    
     // Volume control
     const volumeSlider = document.getElementById('volume');
     const volumeValue = document.getElementById('volume-value');
@@ -356,6 +375,8 @@ class DronelssApp {
     });
   }
   
+
+  
   updateAudioParameters() {
     if (!this.audioContext) return;
     
@@ -367,13 +388,24 @@ class DronelssApp {
       );
     }
     
-    // Update filter frequency
+    // Update filter frequency with much wider range for audible effect
     if (this.filterNode) {
-      const filterFreq = 200 + (this.parameters.filter * 2000);
+      // Filter range: 50 Hz to 8000 Hz for dramatic effect
+      const filterFreq = 50 + (this.parameters.filter * 7950);
       this.filterNode.frequency.setValueAtTime(
         filterFreq,
         this.audioContext.currentTime
       );
+      
+      // Add some resonance for more dramatic effect
+      this.filterNode.Q.setValueAtTime(
+        0.5 + (this.parameters.filter * 10),
+        this.audioContext.currentTime
+      );
+      
+      // Update filter frequency display
+      const filterFreqElement = document.querySelector('.filter-freq');
+      if (filterFreqElement) filterFreqElement.textContent = `${Math.round(filterFreq)} Hz`;
     }
     
     // Update delay time
@@ -384,11 +416,15 @@ class DronelssApp {
       );
     }
     
-    // Update reverb mix
-    if (this.reverbNode) {
-      this.reverbNode.gain = this.reverbNode.gain || this.audioContext.createGain();
-      this.reverbNode.gain.gain.setValueAtTime(
-        this.parameters.reverb,
+    // Update reverb mix with proper dry/wet balance
+    if (this.reverbGainNode && this.dryGainNode) {
+      const reverbAmount = this.parameters.reverb;
+      this.reverbGainNode.gain.setValueAtTime(
+        reverbAmount,
+        this.audioContext.currentTime
+      );
+      this.dryGainNode.gain.setValueAtTime(
+        1 - reverbAmount,
         this.audioContext.currentTime
       );
     }
@@ -495,6 +531,11 @@ class DronelssApp {
     
     document.getElementById('filter').value = this.parameters.filter;
     document.getElementById('filter-value').textContent = this.parameters.filter.toFixed(2);
+    
+    // Update filter info display
+    const filterFreq = 50 + (this.parameters.filter * 7950);
+    const filterFreqElement = document.querySelector('.filter-freq');
+    if (filterFreqElement) filterFreqElement.textContent = `${Math.round(filterFreq)} Hz`;
     
     document.getElementById('volume').value = this.parameters.volume;
     document.getElementById('volume-value').textContent = this.parameters.volume.toFixed(2);

@@ -29,7 +29,7 @@ let currentPatch = {
     modulation: 0.5,
     reverb: 0.3,
     delay: 0.2,
-    filter: 0.7,
+    filter: 0.3,
     volume: 0.8
   },
   createdAt: new Date(),
